@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { LoginForm } from "./login-form";
 import { readSession } from "@/lib/session";
 import { safeNextPath } from "@/lib/auth";
+import { pickLocation } from "@dearpos/core";
 
 export default async function LoginPage({
   params,
@@ -18,11 +19,27 @@ export default async function LoginPage({
 
   // Already signed in? Go on, unless the page they wanted needs someone
   // with more access (then let a manager sign in over the top).
-  const existing = await readSession(slug);
-  if (existing && !denied) redirect((next ?? `/pos/${slug}`) as never);
-
-  const business = await db.business.findUnique({ where: { slug } });
+  const business = await db.business.findUnique({
+    where: { slug },
+    include: {
+      locations: {
+        where: { active: true },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, name: true, active: true },
+      },
+    },
+  });
   if (!business) notFound();
+
+  // A session from before this business had several locations has no
+  // location; show the form so the register can pick one.
+  const existing = await readSession(slug);
+  const existingOk =
+    existing &&
+    existing.businessId === business.id &&
+    (business.locations.length === 0 ||
+      pickLocation(business.locations, existing.locationId) !== null);
+  if (existingOk && !denied) redirect((next ?? `/pos/${slug}`) as never);
 
   const staff = await db.staff.findMany({
     where: { businessId: business.id, active: true },
@@ -52,6 +69,7 @@ export default async function LoginPage({
         businessName={business.name}
         staff={staff}
         next={next}
+        locations={business.locations.map((l) => ({ id: l.id, name: l.name }))}
       />
     </main>
   );

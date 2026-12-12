@@ -41,6 +41,7 @@ test.describe("admin tabs render", () => {
     "/staff",
     "/z-report",
     "/branding",
+    "/locations",
   ]) {
     test(`/admin/${SLUG}${path}`, async ({ page }) => {
       const res = await page.goto(`/admin/${SLUG}${path}`);

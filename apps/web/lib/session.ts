@@ -9,6 +9,9 @@ export type SessionPayload = {
   staffId: string;
   shiftId: string;
   businessId: string;
+  // The location this register works for, picked at sign-in. Optional so
+  // cookies issued before multi-location support still decode.
+  locationId?: string | null;
   exp: number; // ms epoch
 };
 

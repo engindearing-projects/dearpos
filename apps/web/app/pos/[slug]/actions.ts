@@ -7,11 +7,14 @@ import {
   assertQuantity,
   assertTip,
   computeTotals,
+  effectiveTaxRate,
   OrderRuleError,
+  pickLocation,
+  withNextOrderNumber,
 } from "@dearpos/core";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { startOfBusinessDay } from "@/lib/business-day";
+import { businessDayYMD, startOfBusinessDay } from "@/lib/business-day";
 import { readSession } from "@/lib/session";
 import { getStripe } from "@/lib/stripe";
 
@@ -59,13 +62,24 @@ async function placeOrder(input: CreateOrderInput) {
 
   const business = await db.business.findUnique({
     where: { slug: input.businessSlug },
-    include: { locations: { take: 1 } },
+    include: { locations: true },
   });
   if (!business) throw new Error("Business not found");
 
   const session = await readSession(input.businessSlug);
   if (!session || session.businessId !== business.id) {
     throw new OrderRuleError("You're signed out. Sign in again to finish the sale.");
+  }
+
+  const location = pickLocation(
+    business.locations.map((l) => ({
+      ...l,
+      taxRate: l.taxRate != null ? Number(l.taxRate) : null,
+    })),
+    session.locationId,
+  );
+  if (!location && business.locations.some((l) => l.active)) {
+    throw new OrderRuleError("This register has no location. Sign in again and pick one.");
   }
 
   // Re-fetch every item the cart references so prices come from the DB,
@@ -162,7 +176,7 @@ async function placeOrder(input: CreateOrderInput) {
     };
   });
 
-  const taxRate = Number(business.taxRate);
+  const taxRate = effectiveTaxRate(location, Number(business.taxRate));
   const subtotalCents = rows.reduce((s, r) => s + r.lineTotalCents, 0);
   const discountCents = assertDiscount(input.discountCents, subtotalCents);
 
@@ -182,10 +196,16 @@ async function placeOrder(input: CreateOrderInput) {
     discountCents,
   });
 
-  const dayStart = startOfBusinessDay(new Date(), business.timezone);
+  const now = new Date();
+  const businessDay = businessDayYMD(now, business.timezone);
+  const dayStart = startOfBusinessDay(now, business.timezone);
   const todaysCount = await db.order.count({
     where: { businessId: business.id, createdAt: { gte: dayStart } },
   });
+  // Two registers can read the same count; the unique index on
+  // (business, businessDay, number) turns that into a retry, not a duplicate.
+  const isNumberTaken = (err: unknown) =>
+    err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
 
   const isCard = input.paymentMethod === "card";
 
@@ -215,52 +235,64 @@ async function placeOrder(input: CreateOrderInput) {
   }));
 
   if (!isCard) {
-    const order = await db.order.create({
-      data: {
-        businessId: business.id,
-        locationId: business.locations[0]?.id ?? null,
-        staffId: session.staffId,
-        number: todaysCount + 1,
-        status: "paid",
-        subtotal: dec(totals.subtotalCents),
-        tax: dec(totals.taxCents),
-        tip: dec(totals.tipCents),
-        discount: dec(totals.discountCents),
-        notes: input.discountReason
-          ? `discount: ${input.discountReason}`
-          : null,
-        total: dec(totals.totalCents),
-        closedAt: new Date(),
-        lines: { create: orderLineCreates },
-        payments: {
-          create: {
-            method: "cash",
-            amount: dec(totals.totalCents),
-            status: "succeeded",
+    const order = await withNextOrderNumber(
+      todaysCount + 1,
+      (number) =>
+        db.order.create({
+          data: {
+            businessId: business.id,
+            locationId: location?.id ?? null,
+            staffId: session.staffId,
+            number,
+            businessDay,
+            status: "paid",
+            subtotal: dec(totals.subtotalCents),
+            tax: dec(totals.taxCents),
+            tip: dec(totals.tipCents),
+            discount: dec(totals.discountCents),
+            notes: input.discountReason
+              ? `discount: ${input.discountReason}`
+              : null,
+            total: dec(totals.totalCents),
+            closedAt: new Date(),
+            lines: { create: orderLineCreates },
+            payments: {
+              create: {
+                method: "cash",
+                amount: dec(totals.totalCents),
+                status: "succeeded",
+              },
+            },
           },
-        },
-      },
-    });
+        }),
+      isNumberTaken,
+    );
     revalidatePath(`/admin/${input.businessSlug}` as never);
     redirect(`/pos/${input.businessSlug}/receipt/${order.id}` as never);
   }
 
   // Card path: open the order, mint a PaymentIntent, hand off to checkout.
-  const order = await db.order.create({
-    data: {
-      businessId: business.id,
-      locationId: business.locations[0]?.id ?? null,
-      staffId: session.staffId,
-      number: todaysCount + 1,
-      status: "open",
-      subtotal: dec(totals.subtotalCents),
-      tax: dec(totals.taxCents),
-      tip: dec(totals.tipCents),
-      discount: dec(totals.discountCents),
-      total: dec(totals.totalCents),
-      lines: { create: orderLineCreates },
-    },
-  });
+  const order = await withNextOrderNumber(
+    todaysCount + 1,
+    (number) =>
+      db.order.create({
+        data: {
+          businessId: business.id,
+          locationId: location?.id ?? null,
+          staffId: session.staffId,
+          number,
+          businessDay,
+          status: "open",
+          subtotal: dec(totals.subtotalCents),
+          tax: dec(totals.taxCents),
+          tip: dec(totals.tipCents),
+          discount: dec(totals.discountCents),
+          total: dec(totals.totalCents),
+          lines: { create: orderLineCreates },
+        },
+      }),
+    isNumberTaken,
+  );
 
   const intent = await stripe!.paymentIntents.create({
     amount: totals.totalCents,

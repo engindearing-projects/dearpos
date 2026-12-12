@@ -4,6 +4,7 @@ import { getProfile } from "@dearpos/core/profiles";
 import { POSScreen } from "./pos-screen";
 import { readSession } from "@/lib/session";
 import { getStripe } from "@/lib/stripe";
+import { effectiveTaxRate, pickLocation } from "@dearpos/core";
 
 export default async function POSPage({
   params,
@@ -33,6 +34,19 @@ export default async function POSPage({
     select: { id: true, startingCash: true },
   });
   if (!shift) redirect(`/pos/${slug}/login` as never);
+
+  const location = pickLocation(
+    business.locations.map((l) => ({
+      ...l,
+      taxRate: l.taxRate != null ? Number(l.taxRate) : null,
+    })),
+    session.locationId,
+  );
+  // Several open locations and no valid pick (an older cookie, or the
+  // location was closed): back to the PIN screen to choose one.
+  if (!location && business.locations.some((l) => l.active)) {
+    redirect(`/pos/${slug}/login` as never);
+  }
 
   const items = await db.item.findMany({
     where: { businessId: business.id, active: true },
@@ -88,8 +102,8 @@ export default async function POSPage({
       business={{
         slug: business.slug,
         name: business.name,
-        location: business.locations[0]?.name ?? "",
-        taxRate: Number(business.taxRate),
+        location: location?.name ?? "",
+        taxRate: effectiveTaxRate(location, Number(business.taxRate)),
         tipSuggestions: profile.defaults.tipSuggestions,
         primaryAction: profile.ui.primaryAction,
         cardPaymentsAvailable: Boolean(getStripe()),

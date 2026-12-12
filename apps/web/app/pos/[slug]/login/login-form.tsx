@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { signIn } from "./actions";
 
 type Staff = { id: string; name: string; role: string };
@@ -12,13 +12,29 @@ export function LoginForm({
   businessName,
   staff,
   next = null,
+  locations = [],
 }: {
   slug: string;
   businessName: string;
   staff: Staff[];
   next?: string | null;
+  locations?: { id: string; name: string }[];
 }) {
   const [selected, setSelected] = useState<Staff | null>(null);
+  // Each register remembers which location it's at.
+  const storageKey = `dearpos_location_${slug}`;
+  const [locationId, setLocationId] = useState<string | null>(
+    locations.length === 1 ? locations[0]!.id : null,
+  );
+  useEffect(() => {
+    if (locations.length < 2) return;
+    const saved = window.localStorage.getItem(storageKey);
+    if (saved && locations.some((l) => l.id === saved)) setLocationId(saved);
+  }, [locations, storageKey]);
+  function chooseLocation(id: string) {
+    setLocationId(id || null);
+    if (id) window.localStorage.setItem(storageKey, id);
+  }
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -47,6 +63,7 @@ export function LoginForm({
           staffId: selected.id,
           pin: pinValue,
           next,
+          locationId,
         });
         if (result && !result.ok) {
           setError(result.error);
@@ -72,12 +89,30 @@ export function LoginForm({
         <p className="mt-1 text-sm text-[color:var(--color-muted)]">
           Pick your name to clock in.
         </p>
+        {locations.length > 1 && (
+          <label className="mt-4 block text-sm">
+            <span className="text-[color:var(--color-muted)]">This register is at</span>
+            <select
+              value={locationId ?? ""}
+              onChange={(e) => chooseLocation(e.target.value)}
+              className="mt-1 block w-full rounded-md border border-[color:var(--color-foreground)]/15 bg-white/60 px-3 py-2"
+            >
+              <option value="">Pick a location…</option>
+              {locations.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <ul className="mt-6 grid grid-cols-2 gap-3">
           {staff.map((s) => (
             <li key={s.id}>
               <button
                 onClick={() => setSelected(s)}
-                className="w-full rounded-xl border border-[color:var(--color-foreground)]/10 bg-white/60 p-5 text-left shadow-sm transition hover:border-[color:var(--color-accent)] hover:shadow-md active:scale-[0.98]"
+                disabled={locations.length > 1 && !locationId}
+                className="w-full rounded-xl border border-[color:var(--color-foreground)]/10 bg-white/60 p-5 text-left shadow-sm transition hover:border-[color:var(--color-accent)] hover:shadow-md active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40"
               >
                 <div className="text-lg font-semibold">{s.name}</div>
                 <div className="mt-0.5 text-xs uppercase tracking-wider text-[color:var(--color-muted)]">

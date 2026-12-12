@@ -48,6 +48,8 @@ model Location {
   name       String
   address    String?
   active     Boolean  @default(true)
+  // Sales-tax rate for this location (0.091 = 9.1%). Null uses Business.taxRate.
+  taxRate    Decimal?
 
   orders     Order[]
   terminals  Terminal[]
@@ -227,6 +229,7 @@ model Order {
   staff       Staff?    @relation("OrderStaff", fields: [staffId], references: [id])
 
   number      Int       // human-friendly daily order number
+  businessDay String?   // YYYY-MM-DD in the business timezone; with number, unique per business
   tableNumber String?
   guestCount  Int?
 
@@ -248,8 +251,10 @@ model Order {
   createdAt   DateTime  @default(now())
   closedAt    DateTime?
 
+  @@unique([businessId, businessDay, number])
   @@index([businessId, status])
   @@index([businessId, createdAt])
+  @@index([locationId, createdAt])
 }
 
 model OrderLine {
