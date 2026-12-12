@@ -60,6 +60,7 @@ export default async function POSPage({
     description: it.description,
     category: it.category ?? "Uncategorized",
     basePriceCents: Math.round(Number(it.basePrice) * 100),
+    taxable: it.taxable,
     kitchenStation: it.kitchenStation,
     variants: it.variants.map((v) => ({
       id: v.id,

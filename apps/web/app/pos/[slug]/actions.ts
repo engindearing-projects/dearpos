@@ -1,7 +1,13 @@
 "use server";
 
 import { db, Prisma } from "@dearpos/db";
-import { computeTotals } from "@dearpos/core";
+import {
+  assertDiscount,
+  assertModifierSelection,
+  assertQuantity,
+  assertTip,
+  computeTotals,
+} from "@dearpos/core";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { startOfBusinessDay } from "@/lib/business-day";
@@ -30,9 +36,6 @@ const dec = (cents: number) => new Prisma.Decimal(cents).div(100);
 
 export async function createOrder(input: CreateOrderInput) {
   if (input.lines.length === 0) throw new Error("Cart is empty");
-  if (input.lines.some((l) => l.quantity <= 0)) {
-    throw new Error("All lines must have positive quantity");
-  }
 
   const business = await db.business.findUnique({
     where: { slug: input.businessSlug },
@@ -51,6 +54,9 @@ export async function createOrder(input: CreateOrderInput) {
     where: {
       id: { in: Array.from(new Set(input.lines.map((l) => l.itemId))) },
       businessId: business.id,
+      // An item turned off in admin mid-shift can't be rung up from a
+      // stale screen.
+      active: true,
     },
     include: {
       variants: true,
@@ -75,7 +81,10 @@ export async function createOrder(input: CreateOrderInput) {
 
   const rows: Row[] = input.lines.map((line) => {
     const item = itemById.get(line.itemId);
-    if (!item) throw new Error(`Item ${line.itemId} not in catalog`);
+    if (!item) {
+      throw new Error("An item in the cart is no longer on the menu");
+    }
+    assertQuantity(item.name, line.quantity);
 
     const variant = line.variantId
       ? (item.variants.find((v) => v.id === line.variantId) ?? null)
@@ -94,24 +103,24 @@ export async function createOrder(input: CreateOrderInput) {
       ),
     );
 
+    // Single-choice, required, min and max rules per modifier group.
+    assertModifierSelection(
+      item.name,
+      item.modifierGroups.map((mg) => ({
+        name: mg.modifierGroup.name,
+        selectionType: mg.modifierGroup.selectionType,
+        required: mg.modifierGroup.required,
+        minSelections: mg.modifierGroup.minSelections,
+        maxSelections: mg.modifierGroup.maxSelections,
+        modifierIds: mg.modifierGroup.modifiers.map((m) => m.id),
+      })),
+      line.modifierIds,
+    );
+
     const selectedModifiers = line.modifierIds.map((id) => {
-      const mod = allModifiers.get(id);
-      if (!mod) throw new Error("Modifier not allowed on this item");
+      const mod = allModifiers.get(id)!;
       return { id, priceDeltaCents: Math.round(Number(mod.priceDelta) * 100) };
     });
-
-    // Required modifier groups must have ≥1 selection
-    for (const mg of item.modifierGroups) {
-      if (!mg.modifierGroup.required) continue;
-      const hit = mg.modifierGroup.modifiers.some((m) =>
-        line.modifierIds.includes(m.id),
-      );
-      if (!hit) {
-        throw new Error(
-          `${item.name}: required choice "${mg.modifierGroup.name}"`,
-        );
-      }
-    }
 
     const baseCents = Math.round(Number(item.basePrice) * 100);
     const modDeltaCents = selectedModifiers.reduce(
@@ -131,24 +140,24 @@ export async function createOrder(input: CreateOrderInput) {
     };
   });
 
-  if (!Number.isFinite(input.discountCents) || input.discountCents < 0) {
-    throw new Error("Discount must be a non-negative amount");
-  }
-
   const taxRate = Number(business.taxRate);
-  const subtotalForCap = rows.reduce((s, r) => s + r.lineTotalCents, 0);
-  const safeDiscountCents = Math.min(input.discountCents, subtotalForCap);
+  const subtotalCents = rows.reduce((s, r) => s + r.lineTotalCents, 0);
+  const discountCents = assertDiscount(input.discountCents, subtotalCents);
+
+  const totalLines = rows.map((r) => ({
+    unitPriceCents: r.unitPriceCents,
+    modifierDeltaCents: 0, // already folded into unitPriceCents
+    quantity: r.quantity,
+    taxable: r.taxable,
+  }));
+  const preTip = computeTotals({ lines: totalLines, taxRate, discountCents });
+  const tipCents = assertTip(input.tipCents, preTip.totalCents);
 
   const totals = computeTotals({
-    lines: rows.map((r) => ({
-      unitPriceCents: r.unitPriceCents,
-      modifierDeltaCents: 0, // already folded into unitPriceCents
-      quantity: r.quantity,
-      taxable: r.taxable,
-    })),
+    lines: totalLines,
     taxRate,
-    tipCents: input.tipCents,
-    discountCents: safeDiscountCents,
+    tipCents,
+    discountCents,
   });
 
   const dayStart = startOfBusinessDay(new Date(), business.timezone);

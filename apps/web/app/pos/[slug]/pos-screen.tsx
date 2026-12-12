@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { computeTotals } from "@dearpos/core/calc";
 import { createOrder } from "./actions";
 import { setShiftStartingCash, switchStaff } from "./login/actions";
 
@@ -35,6 +36,7 @@ type Item = {
   description: string | null;
   category: string;
   basePriceCents: number;
+  taxable: boolean;
   kitchenStation: string | null;
   variants: Variant[];
   modifierGroups: ModifierGroup[];
@@ -135,12 +137,23 @@ export function POSScreen({
     : 0;
   const discountCents = Math.min(rawDiscountCents, subtotalCents);
   const discountedSubtotalCents = subtotalCents - discountCents;
-  const taxCents = Math.round(discountedSubtotalCents * business.taxRate);
   const tipCents =
     tipPercent !== null
       ? Math.round(discountedSubtotalCents * tipPercent)
       : 0;
-  const totalCents = discountedSubtotalCents + taxCents + tipCents;
+  // Same math the server uses, so the screen shows what will be charged
+  // (untaxed items included).
+  const { taxCents, totalCents } = computeTotals({
+    lines: cart.map((l) => ({
+      unitPriceCents: lineUnitCents(l),
+      modifierDeltaCents: 0,
+      quantity: l.quantity,
+      taxable: l.item.taxable,
+    })),
+    taxRate: business.taxRate,
+    tipCents,
+    discountCents,
+  });
 
   function handleItemClick(item: Item) {
     if (item.variants.length > 0 || item.modifierGroups.length > 0) {
