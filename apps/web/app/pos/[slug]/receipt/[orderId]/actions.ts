@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { readSession } from "@/lib/session";
 import { getStripe } from "@/lib/stripe";
+import { requirePermission } from "@/lib/auth";
 
 const dec = (cents: number) => new Prisma.Decimal(cents).div(100);
 
@@ -69,6 +70,8 @@ export async function refundOrder(input: {
   if (!Number.isFinite(input.amountCents) || input.amountCents <= 0) {
     throw new Error("Refund amount must be positive");
   }
+  // Restaurants need a manager for refunds by default; see the profile.
+  await requirePermission(input.slug, "refund");
 
   const { order } = await loadOrder(input.slug, input.orderId);
   if (order.status !== "paid" && order.status !== "refunded") {

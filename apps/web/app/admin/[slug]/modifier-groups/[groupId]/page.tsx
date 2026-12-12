@@ -3,6 +3,7 @@ import { db } from "@dearpos/db";
 import { notFound } from "next/navigation";
 import { GroupForm } from "../group-form";
 import { DeleteGroupButton } from "./delete-group-button";
+import { requirePagePermission } from "@/lib/auth";
 
 export default async function EditModifierGroupPage({
   params,
@@ -10,6 +11,7 @@ export default async function EditModifierGroupPage({
   params: Promise<{ slug: string; groupId: string }>;
 }) {
   const { slug, groupId } = await params;
+  await requirePagePermission(slug, "manageBusiness", `/admin/${slug}/modifier-groups/${groupId}`);
 
   const business = await db.business.findUnique({
     where: { slug },

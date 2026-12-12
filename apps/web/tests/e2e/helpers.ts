@@ -40,3 +40,9 @@ export async function ringUpDripCoffee(page: Page) {
 export async function clearSession(page: Page, slug: string) {
   await page.context().clearCookies({ name: `dearpos_sess_${slug}` });
 }
+
+// Admin and reports need an owner or manager. Devon is the seeded manager.
+export async function loginAsManager(page: Page, slug: string) {
+  await clearSession(page, slug);
+  await loginAs(page, slug, "Devon");
+}

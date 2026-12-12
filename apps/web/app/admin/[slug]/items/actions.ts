@@ -1,5 +1,6 @@
 "use server";
 
+import { requirePermission } from "@/lib/auth";
 import { db, Prisma } from "@dearpos/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -136,6 +137,7 @@ async function syncRelations(input: {
 }
 
 export async function createItem(input: ItemFormInput) {
+  await requirePermission(input.slug, "manageBusiness");
   const business = await db.business.findUnique({
     where: { slug: input.slug },
     select: { id: true },
@@ -161,6 +163,7 @@ export async function createItem(input: ItemFormInput) {
 }
 
 export async function updateItem(input: ItemFormInput & { itemId: string }) {
+  await requirePermission(input.slug, "manageBusiness");
   const business = await db.business.findUnique({
     where: { slug: input.slug },
     select: { id: true },
@@ -193,6 +196,7 @@ export async function setItemActive(input: {
   itemId: string;
   active: boolean;
 }) {
+  await requirePermission(input.slug, "manageBusiness");
   const business = await db.business.findUnique({
     where: { slug: input.slug },
     select: { id: true },

@@ -3,6 +3,7 @@ import { db } from "@dearpos/db";
 import { notFound } from "next/navigation";
 import { fmtMoney } from "@/lib/format";
 import { startOfBusinessDay } from "@/lib/business-day";
+import { requirePagePermission } from "@/lib/auth";
 
 export default async function BusinessOverview({
   params,
@@ -10,6 +11,7 @@ export default async function BusinessOverview({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
+  await requirePagePermission(slug, "viewReports", `/admin/${slug}`);
   const business = await db.business.findUnique({
     where: { slug },
     include: {

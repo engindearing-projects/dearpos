@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { NewStaffForm } from "./new-staff-form";
+import { requirePagePermission } from "@/lib/auth";
 
 export default async function NewStaffPage({
   params,
@@ -7,6 +8,7 @@ export default async function NewStaffPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
+  await requirePagePermission(slug, "manageBusiness", `/admin/${slug}/staff/new`);
   return (
     <section>
       <Link

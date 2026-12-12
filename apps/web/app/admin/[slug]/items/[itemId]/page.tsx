@@ -3,6 +3,7 @@ import { db } from "@dearpos/db";
 import { notFound } from "next/navigation";
 import { ItemForm } from "../item-form";
 import { ItemActiveToggle } from "./active-toggle";
+import { requirePagePermission } from "@/lib/auth";
 
 export default async function EditItemPage({
   params,
@@ -10,6 +11,7 @@ export default async function EditItemPage({
   params: Promise<{ slug: string; itemId: string }>;
 }) {
   const { slug, itemId } = await params;
+  await requirePagePermission(slug, "manageBusiness", `/admin/${slug}/items/${itemId}`);
   const business = await db.business.findUnique({
     where: { slug },
     select: { id: true },

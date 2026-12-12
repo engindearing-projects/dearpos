@@ -186,6 +186,10 @@ model Staff {
   role       String   // "owner" | "manager" | "cashier" | "server"
   active     Boolean  @default(true)
 
+  // PIN brute-force lock (see @dearpos/core pin-lockout.ts)
+  failedPinAttempts Int       @default(0)
+  pinLockedUntil    DateTime?
+
   shifts     Shift[]
   orders     Order[]  @relation("OrderStaff")
 

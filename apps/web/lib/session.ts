@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
+import { resolveSessionSecret } from "@dearpos/core";
 
 const COOKIE_PREFIX = "dearpos_sess_";
 const TTL_HOURS = 12;
@@ -12,10 +13,8 @@ export type SessionPayload = {
 };
 
 function secret(): string {
-  const s = process.env.DEARPOS_SECRET;
-  if (s && s.length >= 16) return s;
-  // Dev-only fallback. Production must set DEARPOS_SECRET.
-  return "dearpos-dev-only-do-not-ship-this-secret";
+  // Throws in production when DEARPOS_SECRET is missing or weak.
+  return resolveSessionSecret(process.env);
 }
 
 export function cookieName(slug: string) {

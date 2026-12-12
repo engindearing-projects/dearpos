@@ -2,6 +2,7 @@ import Link from "next/link";
 import { db } from "@dearpos/db";
 import { notFound } from "next/navigation";
 import { fmtMoneyDelta } from "@/lib/format";
+import { requirePagePermission } from "@/lib/auth";
 
 export default async function ModifierGroupsListPage({
   params,
@@ -9,6 +10,7 @@ export default async function ModifierGroupsListPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
+  await requirePagePermission(slug, "manageBusiness", `/admin/${slug}/modifier-groups`);
   const business = await db.business.findUnique({ where: { slug } });
   if (!business) notFound();
 
