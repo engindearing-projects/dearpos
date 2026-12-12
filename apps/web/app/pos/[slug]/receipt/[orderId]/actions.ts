@@ -4,7 +4,7 @@ import { db, Prisma } from "@dearpos/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { readSession } from "@/lib/session";
-import { getStripe } from "@/lib/stripe";
+import { getProcessor } from "@/lib/payments";
 import { requirePermission } from "@/lib/auth";
 
 const dec = (cents: number) => new Prisma.Decimal(cents).div(100);
@@ -35,15 +35,12 @@ export async function voidOrder(input: { slug: string; orderId: string }) {
     throw new Error("Paid orders must be refunded, not voided");
   }
 
-  const stripe = getStripe();
+  const processor = getProcessor();
   for (const p of order.payments) {
     if (p.method !== "card" || !p.stripePaymentIntentId) continue;
-    if (!stripe) continue;
-    try {
-      await stripe.paymentIntents.cancel(p.stripePaymentIntentId);
-    } catch {
-      // ignore — local void below is the source of truth
-    }
+    await processor.cancel({
+      ref: { processor: processor.id, intentId: p.stripePaymentIntentId },
+    });
   }
 
   await db.$transaction([
@@ -122,7 +119,7 @@ async function performRefund(input: RefundInput) {
   // payment per order, but the loop is here so split-tender works later.
   let toRefund = input.amountCents;
   const updates: Promise<unknown>[] = [];
-  const stripe = getStripe();
+  const processor = getProcessor();
 
   const payments = [...order.payments].sort(
     (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
@@ -137,18 +134,18 @@ async function performRefund(input: RefundInput) {
     const slice = Math.min(toRefund, refundable);
 
     if (p.method === "card") {
-      if (!stripe) {
+      if (!processor.isConfigured()) {
         throw new RefundRefused(
-          "Card refunds need Stripe set up. Add STRIPE_SECRET_KEY first.",
+          "Card refunds need the card processor set up first.",
         );
       }
       if (!p.stripePaymentIntentId) {
-        throw new Error("Card payment is missing a Stripe PaymentIntent");
+        throw new Error("Card payment is missing a processor reference");
       }
-      await stripe.refunds.create({
-        payment_intent: p.stripePaymentIntentId,
-        amount: slice,
-        reason: "requested_by_customer",
+      await processor.refund({
+        ref: { processor: processor.id, intentId: p.stripePaymentIntentId },
+        amountCents: slice,
+        ...(input.reason ? { reason: input.reason } : {}),
       });
     }
 

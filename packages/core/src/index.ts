@@ -6,3 +6,4 @@ export * from "./permissions";
 export * from "./pin-lockout";
 export * from "./web-safety";
 export * from "./locations";
+export * from "./card-reader";
