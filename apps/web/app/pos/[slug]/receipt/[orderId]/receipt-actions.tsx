@@ -139,11 +139,15 @@ function RefundModal({
     start(async () => {
       try {
         const trimmed = reason.trim();
-        await refundOrder(
+        const result = await refundOrder(
           trimmed
             ? { slug, orderId, amountCents: cents, reason: trimmed }
             : { slug, orderId, amountCents: cents },
         );
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
         onClose();
       } catch (err) {
         setError(err instanceof Error ? err.message : "Refund failed");
