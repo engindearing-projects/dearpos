@@ -204,7 +204,7 @@ export function POSScreen({
     setChargeError(null);
     startCharging(async () => {
       try {
-        await createOrder({
+        const result = await createOrder({
           businessSlug: business.slug,
           paymentMethod: method,
           tipCents,
@@ -217,7 +217,8 @@ export function POSScreen({
             quantity: line.quantity,
           })),
         });
-        // server action redirects on success — anything past here is the failure path
+        // A successful sale redirects, so reaching here means it was refused.
+        if (result && !result.ok) setChargeError(result.error);
       } catch (err) {
         // NEXT_REDIRECT throws look like errors but are how the redirect propagates.
         // Let the framework handle them.
