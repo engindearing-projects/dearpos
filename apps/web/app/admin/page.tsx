@@ -2,6 +2,11 @@ import Link from "next/link";
 import { db } from "@dearpos/db";
 import { getProfile } from "@dearpos/core/profiles";
 
+// This page reads the database, so it has to render per request. Without
+// this, Next.js tries to render it once at build time, where no database is
+// reachable, and the whole deploy fails.
+export const dynamic = "force-dynamic";
+
 // Listing every business on the server is handy on a dev machine, but on a
 // real deployment it tells anyone which shops run here. Each shop's admin
 // lives at /admin/<slug> and asks for an owner or manager PIN.
