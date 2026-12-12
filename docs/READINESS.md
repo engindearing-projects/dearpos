@@ -8,12 +8,12 @@ Status: **Done** (merged), **In review** (open pull request), **Open** (not star
 
 | # | Gap | Why it blocks a shop | Status |
 |---|-----|----------------------|--------|
-| 1 | **Card payments aren't connected to a reader.** Checkout shows placeholder text and a dev-only "simulate tap" button. | The shop can't take a card. | Open. Plan: Stripe Terminal server-driven flow for the WisePOS E (no native app needed), on top of the `PaymentProcessor` interface in #1. Tap to Pay on iPhone needs the Expo terminal app, which is still a stub. |
+| 1 | **Card payments aren't connected to a reader.** Checkout shows placeholder text and a dev-only "simulate tap" button. | The shop can't take a card. | In review: #6 (Stripe smart readers such as the WisePOS E and S700, server-driven, built on #1). Needs a test with Stripe test keys and a simulated reader before a real counter. Tap to Pay on iPhone needs the Expo terminal app, which is still a stub. |
 | 2 | **Admin had no sign-in.** Anyone who reached the server could change prices, add staff, reset PINs and read sales; `/admin` listed every business; the kitchen screen was open. | Anyone could take over the shop's setup. | In review: #3 |
 | 3 | **Sessions could be forged and PINs guessed.** Without `DEARPOS_SECRET` the cookie key was a public string; a 4-digit PIN had no attempt limit. | Anyone could sign in as the owner. | In review: #3 |
 | 4 | **Roles weren't enforced.** Any cashier could refund a card; a manager could re-PIN the owner. | Money can leave the till with no manager. | In review: #3 |
 | 5 | **The server trusted the cart.** Negative tips lowered the total, option limits were ignored, turned-off items could be sold, mixed orders under-collected tax, and the screen's total could differ from the charge. | Wrong totals and wrong tax. | In review: #2 |
-| 6 | **No Stripe webhook.** If the tablet closes after the customer taps, the order stays open though the card was charged. | Charged customers with no receipt; the Z-report is short. | Open. Depends on #1. |
+| 6 | **No Stripe webhook.** If the tablet closes after the customer taps, the order stays open though the card was charged. | Charged customers with no receipt; the Z-report is short. | Partly: with #6 the server closes the order as soon as any register checks the reader again, and Cancel keeps an approved sale. A webhook is still needed for a tab that never comes back. |
 | 7 | **One location only.** Every sale landed on the first location, one tax rate for all, no way to add a location, duplicate order numbers under load. | Two-counter shops (Soulful Soups) can't report per counter or charge the right tax. | In review: #4 |
 
 ## Needed in the first weeks
