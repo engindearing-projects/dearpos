@@ -46,15 +46,30 @@ export function computeTotals({
     if (line.taxable) taxableSubtotalCents += lt;
   }
 
-  const taxableAfterDiscount = Math.max(0, taxableSubtotalCents - discountCents);
+  // An order-level discount is spread across the whole subtotal, so only the
+  // taxable share of it lowers the taxable amount. Taking the full discount
+  // off the taxable part would under-collect tax on mixed orders
+  // (for example a taxed drink plus an untaxed bag of beans).
+  const appliedDiscountCents = Math.min(Math.max(0, discountCents), subtotalCents);
+  const taxableDiscountCents =
+    subtotalCents > 0
+      ? Math.round((appliedDiscountCents * taxableSubtotalCents) / subtotalCents)
+      : 0;
+  const taxableAfterDiscount = Math.max(0, taxableSubtotalCents - taxableDiscountCents);
   const taxCents = Math.round(taxableAfterDiscount * taxRate);
 
   const totalCents = Math.max(
     0,
-    subtotalCents - discountCents + taxCents + tipCents
+    subtotalCents - appliedDiscountCents + taxCents + tipCents
   );
 
-  return { subtotalCents, taxCents, tipCents, discountCents, totalCents };
+  return {
+    subtotalCents,
+    taxCents,
+    tipCents,
+    discountCents: appliedDiscountCents,
+    totalCents,
+  };
 }
 
 export function toDollars(cents: Cents): string {

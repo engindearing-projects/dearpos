@@ -2,6 +2,11 @@ import Link from "next/link";
 import { db } from "@dearpos/db";
 import { getProfile } from "@dearpos/core/profiles";
 
+// This page reads the database, so it has to render per request. Without
+// this, Next.js tries to render it once at build time, where no database is
+// reachable, and the whole deploy fails.
+export const dynamic = "force-dynamic";
+
 export default async function AdminIndex() {
   const businesses = await db.business.findMany({
     orderBy: { name: "asc" },
