@@ -11,13 +11,14 @@ import {
 } from "@/lib/session";
 import { startOfBusinessDay } from "@/lib/business-day";
 import { safeNextPath } from "@/lib/auth";
-import { lockUntilAfterFailure, minutesLocked } from "@dearpos/core";
+import { lockUntilAfterFailure, minutesLocked, pickLocation } from "@dearpos/core";
 
 export async function signIn(input: {
   slug: string;
   staffId: string;
   pin: string;
   next?: string | null;
+  locationId?: string | null;
 }) {
   if (!/^\d{3,8}$/.test(input.pin)) {
     return { ok: false, error: "Enter a 4-digit PIN" } as const;
@@ -25,8 +26,16 @@ export async function signIn(input: {
 
   const business = await db.business.findUnique({
     where: { slug: input.slug },
+    include: { locations: { select: { id: true, active: true } } },
   });
   if (!business) return { ok: false, error: "Unknown business" } as const;
+
+  // With more than one open location, the register must say which one it's
+  // at, so sales, tax and reports land in the right place.
+  const location = pickLocation(business.locations, input.locationId);
+  if (!location && business.locations.some((l) => l.active)) {
+    return { ok: false, error: "Pick this register's location first" } as const;
+  }
 
   const staff = await db.staff.findFirst({
     where: { id: input.staffId, businessId: business.id, active: true },
@@ -96,6 +105,7 @@ export async function signIn(input: {
     staffId: staff.id,
     shiftId: shift.id,
     businessId: business.id,
+    locationId: location?.id ?? null,
     exp: expiresAt,
   });
 

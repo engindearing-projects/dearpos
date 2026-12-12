@@ -12,7 +12,7 @@ import { requirePagePermission } from "@/lib/auth";
 const cents = (d: { toString(): string } | number | null | undefined) =>
   d == null ? 0 : Math.round(Number(d.toString()) * 100);
 
-type Search = { date?: string };
+type Search = { date?: string; location?: string };
 
 export default async function ZReportPage({
   params,
@@ -23,10 +23,19 @@ export default async function ZReportPage({
 }) {
   const { slug } = await params;
   await requirePagePermission(slug, "viewReports", `/admin/${slug}/z-report`);
-  const { date } = await searchParams;
+  const { date, location: locationParam } = await searchParams;
 
-  const business = await db.business.findUnique({ where: { slug } });
+  const business = await db.business.findUnique({
+    where: { slug },
+    include: { locations: { orderBy: { createdAt: "asc" } } },
+  });
   if (!business) notFound();
+
+  // "All locations" unless one is picked. Shifts aren't tied to a location,
+  // so the cash-drawer section always covers every register.
+  const location =
+    business.locations.find((l) => l.id === locationParam) ?? null;
+  const locQuery = location ? `&location=${location.id}` : "";
 
   const today = businessDayYMD(new Date(), business.timezone);
   const ymd = /^\d{4}-\d{2}-\d{2}$/.test(date ?? "") ? date! : today;
@@ -53,6 +62,7 @@ export default async function ZReportPage({
     where: {
       businessId: business.id,
       createdAt: { gte: dayStart, lt: dayEnd },
+      ...(location ? { locationId: location.id } : {}),
     },
     include: {
       lines: { include: { item: true } },
@@ -153,6 +163,7 @@ export default async function ZReportPage({
         <div>
           <h2 className="font-[family-name:var(--font-display)] text-2xl font-semibold">
             Z-report · {dayLabel}
+            {location ? ` · ${location.name}` : ""}
           </h2>
           <p className="mt-0.5 text-xs text-[color:var(--color-muted)]">
             Generated {generatedAt} · {business.timezone}
@@ -161,7 +172,7 @@ export default async function ZReportPage({
 
         <form className="flex items-center gap-2 text-sm">
           <Link
-            href={`/admin/${slug}/z-report?date=${prev}` as never}
+            href={`/admin/${slug}/z-report?date=${prev}${locQuery}` as never}
             className="rounded-md border border-[color:var(--color-foreground)]/15 px-2 py-1 hover:bg-[color:var(--color-foreground)]/5"
           >
             ←
@@ -173,6 +184,20 @@ export default async function ZReportPage({
             max={today}
             className="rounded-md border border-[color:var(--color-foreground)]/15 bg-white/60 px-2 py-1"
           />
+          {business.locations.length > 1 && (
+            <select
+              name="location"
+              defaultValue={location?.id ?? ""}
+              className="rounded-md border border-[color:var(--color-foreground)]/15 bg-white/60 px-2 py-1"
+            >
+              <option value="">All locations</option>
+              {business.locations.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             type="submit"
             className="rounded-md border border-[color:var(--color-foreground)]/15 px-2.5 py-1 hover:bg-[color:var(--color-foreground)]/5"
@@ -189,7 +214,7 @@ export default async function ZReportPage({
           )}
           <Link
             href={
-              `/admin/${slug}/z-report${next <= today ? `?date=${next}` : ""}` as never
+              `/admin/${slug}/z-report${next <= today ? `?date=${next}${locQuery}` : ""}` as never
             }
             aria-disabled={next > today}
             className={`rounded-md border border-[color:var(--color-foreground)]/15 px-2 py-1 hover:bg-[color:var(--color-foreground)]/5 ${

@@ -47,7 +47,10 @@ export default async function BusinessLayout({
                 {business.name}
               </h1>
               <p className="mt-1 text-sm text-[color:var(--color-muted)]">
-                {profile.name} · {business.locations[0]?.name}
+                {profile.name} ·{" "}
+                {business.locations.filter((l) => l.active).length > 1
+                  ? `${business.locations.filter((l) => l.active).length} locations`
+                  : business.locations.find((l) => l.active)?.name}
               </p>
             </div>
           </div>
@@ -62,6 +65,7 @@ export default async function BusinessLayout({
             label="Modifier groups"
           />
           <TabLink href={`/admin/${slug}/staff`} label="Staff" />
+          <TabLink href={`/admin/${slug}/locations`} label="Locations" />
           <TabLink href={`/admin/${slug}/z-report`} label="Z-report" />
           <TabLink href={`/admin/${slug}/branding`} label="Branding" />
           <TabLink href={`/pos/${slug}`} label="Open POS →" external />
