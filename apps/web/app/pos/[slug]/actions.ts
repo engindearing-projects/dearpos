@@ -8,6 +8,7 @@ import {
   assertTip,
   computeTotals,
   effectiveTaxRate,
+  OrderRuleError,
   pickLocation,
   withNextOrderNumber,
 } from "@dearpos/core";
@@ -37,8 +38,27 @@ export type CreateOrderInput = {
 
 const dec = (cents: number) => new Prisma.Decimal(cents).div(100);
 
-export async function createOrder(input: CreateOrderInput) {
-  if (input.lines.length === 0) throw new Error("Cart is empty");
+export type CreateOrderResult = { ok: false; error: string };
+
+// A refused sale comes back as a result, not a thrown error: in production
+// Next.js hides thrown messages, so the cashier would only see "something
+// went wrong" instead of "Latte: pick a Milk option". Success still
+// redirects to the receipt or the card checkout.
+export async function createOrder(
+  input: CreateOrderInput,
+): Promise<CreateOrderResult | undefined> {
+  try {
+    await placeOrder(input);
+  } catch (err) {
+    if (err instanceof OrderRuleError || (err as Error)?.name === "OrderRuleError") {
+      return { ok: false, error: (err as Error).message };
+    }
+    throw err;
+  }
+}
+
+async function placeOrder(input: CreateOrderInput) {
+  if (input.lines.length === 0) throw new OrderRuleError("The cart is empty");
 
   const business = await db.business.findUnique({
     where: { slug: input.businessSlug },
@@ -48,7 +68,7 @@ export async function createOrder(input: CreateOrderInput) {
 
   const session = await readSession(input.businessSlug);
   if (!session || session.businessId !== business.id) {
-    throw new Error("Not signed in");
+    throw new OrderRuleError("You're signed out. Sign in again to finish the sale.");
   }
 
   const location = pickLocation(
@@ -59,7 +79,7 @@ export async function createOrder(input: CreateOrderInput) {
     session.locationId,
   );
   if (!location && business.locations.some((l) => l.active)) {
-    throw new Error("This register has no location. Sign in again and pick one.");
+    throw new OrderRuleError("This register has no location. Sign in again and pick one.");
   }
 
   // Re-fetch every item the cart references so prices come from the DB,
@@ -96,7 +116,9 @@ export async function createOrder(input: CreateOrderInput) {
   const rows: Row[] = input.lines.map((line) => {
     const item = itemById.get(line.itemId);
     if (!item) {
-      throw new Error("An item in the cart is no longer on the menu");
+      throw new OrderRuleError(
+        "An item in the cart is no longer on the menu. Remove it and try again.",
+      );
     }
     assertQuantity(item.name, line.quantity);
 
@@ -104,7 +126,7 @@ export async function createOrder(input: CreateOrderInput) {
       ? (item.variants.find((v) => v.id === line.variantId) ?? null)
       : null;
     if (line.variantId && !variant) {
-      throw new Error("Variant does not belong to item");
+      throw new OrderRuleError("That size or option no longer matches the item");
     }
 
     const variantDeltaCents = variant
@@ -192,8 +214,8 @@ export async function createOrder(input: CreateOrderInput) {
   if (isCard) {
     stripe = getStripe();
     if (!stripe) {
-      throw new Error(
-        "Card payments require STRIPE_SECRET_KEY in apps/web/.env.local",
+      throw new OrderRuleError(
+        "Card payments aren't set up yet. Take cash, or add STRIPE_SECRET_KEY.",
       );
     }
   }
