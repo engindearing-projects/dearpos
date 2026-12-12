@@ -14,3 +14,12 @@ export class ProcessorRefMismatchError extends Error {
     this.name = "ProcessorRefMismatchError";
   }
 }
+
+// A reader problem the person at the register should read: offline, busy,
+// unknown ID. Adapters translate vendor error codes into one of these.
+export class ReaderError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ReaderError";
+  }
+}

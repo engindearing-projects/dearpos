@@ -5,9 +5,26 @@ import type {
   CreateSaleInput,
   CreateSaleResult,
   ProcessorId,
+  ReaderInfo,
+  ReaderSaleInput,
   RefundInput,
   RefundResult,
 } from "./types";
+import type { ReaderOutcome } from "@dearpos/core";
+
+// Optional: processors that can drive a countertop reader from the server.
+export interface CardReaderOps {
+  // Look a reader up, to check an ID the owner typed and show its status.
+  describe(readerId: string): Promise<ReaderInfo>;
+  // Show the sale's total on the reader and wait for a card.
+  present(input: ReaderSaleInput): Promise<void>;
+  // Where the sale stands on the reader right now.
+  check(input: ReaderSaleInput): Promise<ReaderOutcome>;
+  // Clear whatever the reader is showing. Best-effort.
+  clear(readerId: string): Promise<void>;
+  // Test keys only: act as if a customer tapped a test card.
+  simulateTap?(readerId: string): Promise<void>;
+}
 
 // Server-side payment processor interface. Implemented per vendor
 // (Stripe today, Square in v0.2). Every checkout server action goes through
@@ -47,6 +64,9 @@ export interface PaymentProcessor {
   // Refund a captured sale, partially or fully. amountCents is the slice to
   // refund on this call (not the running total).
   refund(input: RefundInput): Promise<RefundResult>;
+
+  // Present when the processor can drive countertop readers.
+  readonly reader?: CardReaderOps;
 }
 
 // Returns the processor for a given business. v0.1 returns the Stripe

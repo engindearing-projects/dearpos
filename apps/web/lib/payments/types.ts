@@ -68,3 +68,17 @@ export type RefundInput = {
 export type RefundResult = {
   processorRefundId: string;
 };
+
+// A countertop reader the server drives (Stripe Terminal smart readers such
+// as the WisePOS E or S700). Browser registers need no SDK: the server tells
+// the reader to collect a card and the register checks back.
+export type ReaderInfo = {
+  id: string;
+  label: string;
+  online: boolean;
+  deviceType: string;
+  // True for Stripe's simulated readers, which only exist on test keys.
+  simulated: boolean;
+};
+
+export type ReaderSaleInput = { ref: ProcessorRef; readerId: string };

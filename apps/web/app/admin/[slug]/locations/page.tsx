@@ -1,7 +1,8 @@
 import { db } from "@dearpos/db";
 import { notFound } from "next/navigation";
 import { requirePagePermission } from "@/lib/auth";
-import { saveBusinessTaxRate, saveLocation } from "./actions";
+import { getProcessor } from "@/lib/payments";
+import { addReader, removeReader, saveBusinessTaxRate, saveLocation } from "./actions";
 
 // Decimal rate (0.091) -> "9.1" for the percent field.
 const pct = (d: { toString(): string } | null | undefined) =>
@@ -23,9 +24,17 @@ export default async function LocationsPage({
 
   const business = await db.business.findUnique({
     where: { slug },
-    include: { locations: { orderBy: { createdAt: "asc" } } },
+    include: {
+      locations: {
+        orderBy: { createdAt: "asc" },
+        include: { terminals: { orderBy: { createdAt: "asc" } } },
+      },
+    },
   });
   if (!business) notFound();
+  const processor = getProcessor();
+  const readersReady = processor.isConfigured() && Boolean(processor.reader);
+  const openLocations = business.locations.filter((l) => l.active);
 
   return (
     <section className="space-y-8">
@@ -131,6 +140,75 @@ export default async function LocationsPage({
           Add location
         </button>
       </form>
+      <div className="space-y-4">
+        <div>
+          <h3 className="font-[family-name:var(--font-display)] text-xl font-semibold">
+            Card readers
+          </h3>
+          <p className="mt-1 text-sm text-[color:var(--color-muted)]">
+            Add each countertop reader with the ID from Stripe&rsquo;s Terminal
+            page (it starts with tmr_). Registers send card sales to it.
+            {!readersReady &&
+              " Card payments aren't set up yet, so readers can be listed but not used until the processor's keys are added."}
+          </p>
+        </div>
+
+        <ul className="space-y-2">
+          {business.locations.flatMap((l) =>
+            l.terminals.map((t) => (
+              <li
+                key={t.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color:var(--color-foreground)]/10 bg-white/40 px-4 py-3 text-sm"
+              >
+                <span>
+                  <span className="font-medium">{t.name}</span>
+                  <span className="text-[color:var(--color-muted)]"> at {l.name}</span>
+                  {t.stripeTerminalId && (
+                    <span className="ml-2 font-mono text-xs text-[color:var(--color-muted)]">
+                      {t.stripeTerminalId}
+                    </span>
+                  )}
+                </span>
+                <form action={removeReader}>
+                  <input type="hidden" name="slug" value={slug} />
+                  <input type="hidden" name="id" value={t.id} />
+                  <button className="rounded-md border border-[color:var(--color-foreground)]/15 px-3 py-1.5 text-sm hover:bg-[color:var(--color-foreground)]/5">
+                    Remove
+                  </button>
+                </form>
+              </li>
+            )),
+          )}
+        </ul>
+
+        <form
+          action={addReader}
+          className="grid gap-3 rounded-lg border border-dashed border-[color:var(--color-foreground)]/20 p-4 sm:grid-cols-[2fr_2fr_2fr_auto] sm:items-end"
+        >
+          <input type="hidden" name="slug" value={slug} />
+          <label className="text-sm">
+            Location
+            <select name="locationId" className={input} required>
+              {openLocations.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm">
+            Reader name
+            <input name="name" placeholder="Front counter" className={input} />
+          </label>
+          <label className="text-sm">
+            Reader ID
+            <input name="readerId" placeholder="tmr_..." className={input} required />
+          </label>
+          <button className="rounded-md bg-[color:var(--color-accent)] px-4 py-2 text-sm font-semibold text-white">
+            Add reader
+          </button>
+        </form>
+      </div>
     </section>
   );
 }

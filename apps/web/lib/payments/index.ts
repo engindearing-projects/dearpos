@@ -1,8 +1,9 @@
 export { getProcessor } from "./processor";
-export type { PaymentProcessor } from "./processor";
+export type { CardReaderOps, PaymentProcessor } from "./processor";
 export {
   ProcessorNotConfiguredError,
   ProcessorRefMismatchError,
+  ReaderError,
 } from "./errors";
 export type {
   Money,
@@ -16,4 +17,6 @@ export type {
   CancelInput,
   RefundInput,
   RefundResult,
+  ReaderInfo,
+  ReaderSaleInput,
 } from "./types";

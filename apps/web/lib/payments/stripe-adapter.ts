@@ -1,6 +1,11 @@
 import { getStripe, stripeIsLive } from "@/lib/stripe";
-import { ProcessorNotConfiguredError, ProcessorRefMismatchError } from "./errors";
-import type { PaymentProcessor } from "./processor";
+import { readerOutcome, type ReaderOutcome } from "@dearpos/core";
+import {
+  ProcessorNotConfiguredError,
+  ProcessorRefMismatchError,
+  ReaderError,
+} from "./errors";
+import type { CardReaderOps, PaymentProcessor } from "./processor";
 import type {
   CancelInput,
   CaptureInput,
@@ -8,6 +13,8 @@ import type {
   CreateSaleInput,
   CreateSaleResult,
   ProcessorRef,
+  ReaderInfo,
+  ReaderSaleInput,
   RefundInput,
   RefundResult,
 } from "./types";
@@ -26,8 +33,114 @@ function requireStripe() {
   return stripe;
 }
 
+
+// Stripe's error codes for reader trouble, in words for the register.
+function readerMessage(err: unknown): string {
+  const e = err as { code?: string; message?: string };
+  switch (e?.code) {
+    case "terminal_reader_offline":
+      return "The card reader is offline. Check its power and Wi-Fi, then try again.";
+    case "terminal_reader_busy":
+      return "The card reader is busy with another sale. Clear it and try again.";
+    case "terminal_reader_timeout":
+      return "The card reader didn't answer in time. Try again.";
+    case "resource_missing":
+      return "Stripe doesn't know that reader. Check the reader ID in admin.";
+    case "intent_invalid_state":
+      return "This sale can't be sent to the reader anymore. Cancel it and ring it up again.";
+    default:
+      return e?.message || "The card reader had a problem. Try again.";
+  }
+}
+
+async function asReaderError<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (err) {
+    if (err instanceof ProcessorNotConfiguredError) throw err;
+    throw new ReaderError(readerMessage(err));
+  }
+}
+
+const stripeReader: CardReaderOps = {
+  async describe(readerId: string): Promise<ReaderInfo> {
+    const stripe = requireStripe();
+    return asReaderError(async () => {
+      const r = await stripe.terminal.readers.retrieve(readerId);
+      if ("deleted" in r && r.deleted) {
+        throw Object.assign(new Error("deleted"), { code: "resource_missing" });
+      }
+      const reader = r as Exclude<typeof r, { deleted: true }>;
+      return {
+        id: reader.id,
+        label: reader.label,
+        online: reader.status === "online",
+        deviceType: reader.device_type,
+        simulated: reader.device_type.startsWith("simulated_"),
+      };
+    });
+  },
+
+  async present({ ref, readerId }: ReaderSaleInput): Promise<void> {
+    assertStripeRef(ref);
+    const stripe = requireStripe();
+    await asReaderError(() =>
+      stripe.terminal.readers.processPaymentIntent(readerId, {
+        payment_intent: ref.intentId,
+      }),
+    );
+  },
+
+  async check({ ref, readerId }: ReaderSaleInput): Promise<ReaderOutcome> {
+    assertStripeRef(ref);
+    const stripe = requireStripe();
+    return asReaderError(async () => {
+      const [intent, r] = await Promise.all([
+        stripe.paymentIntents.retrieve(ref.intentId),
+        stripe.terminal.readers.retrieve(readerId),
+      ]);
+      const reader = "deleted" in r && r.deleted ? null : (r as Exclude<typeof r, { deleted: true }>);
+      const action = reader?.action ?? null;
+      const actionIntent = action?.process_payment_intent?.payment_intent;
+      return readerOutcome(ref.intentId, {
+        intentStatus: intent.status,
+        action: action
+          ? {
+              intentId:
+                typeof actionIntent === "string" ? actionIntent : (actionIntent?.id ?? null),
+              status: action.status,
+              failureMessage: action.failure_message,
+            }
+          : null,
+      });
+    });
+  },
+
+  async clear(readerId: string): Promise<void> {
+    const stripe = getStripe();
+    if (!stripe) return;
+    try {
+      await stripe.terminal.readers.cancelAction(readerId);
+    } catch {
+      // Nothing to clear, or the reader is offline: the local state wins.
+    }
+  },
+
+  async simulateTap(readerId: string): Promise<void> {
+    if (stripeIsLive()) {
+      throw new ReaderError("Test taps only work with Stripe test keys.");
+    }
+    const stripe = requireStripe();
+    await asReaderError(() =>
+      stripe.testHelpers.terminal.readers.presentPaymentMethod(readerId),
+    );
+  },
+};
+
 export const stripeAdapter: PaymentProcessor = {
   id: "stripe",
+
+  reader: stripeReader,
 
   isConfigured() {
     return getStripe() !== null;

@@ -2,7 +2,8 @@
 
 import { requirePermission } from "@/lib/auth";
 import { db, Prisma } from "@dearpos/db";
-import { parseTaxPercent } from "@dearpos/core";
+import { parseReaderId, parseTaxPercent } from "@dearpos/core";
+import { getProcessor } from "@/lib/payments";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -85,6 +86,63 @@ export async function saveBusinessTaxRate(formData: FormData) {
     data: { taxRate: new Prisma.Decimal(rate) },
   });
   revalidatePath(`/admin/${slug}` as never, "layout");
+  revalidatePath(`/pos/${slug}` as never, "layout");
+  back(slug);
+}
+
+// Registers a countertop card reader at a location. The reader ID comes
+// from the processor's dashboard (Stripe: Terminal, Readers, tmr_...). When
+// the processor is set up we ask it about the reader first, so a typo shows
+// up here and not at the counter with a customer waiting.
+export async function addReader(formData: FormData) {
+  const slug = str(formData.get("slug"));
+  const who = await requirePermission(slug, "manageBusiness");
+  const businessId = who.business.id;
+
+  const locationId = str(formData.get("locationId"));
+  let name = str(formData.get("name")).trim();
+  let readerId: string;
+  try {
+    readerId = parseReaderId(str(formData.get("readerId")));
+  } catch (err) {
+    back(slug, (err as Error).message);
+  }
+
+  const location = await db.location.findFirst({ where: { id: locationId, businessId } });
+  if (!location) back(slug, "Pick a location for the reader");
+
+  const taken = await db.terminal.findFirst({
+    where: { stripeTerminalId: readerId, location: { businessId } },
+  });
+  if (taken) back(slug, `That reader is already set up as ${taken.name}`);
+
+  const processor = getProcessor();
+  if (processor.isConfigured() && processor.reader) {
+    try {
+      const info = await processor.reader.describe(readerId);
+      if (!name) name = info.label;
+    } catch (err) {
+      back(slug, (err as Error).message);
+    }
+  }
+  if (!name) back(slug, "Give the reader a name, like Front counter");
+
+  await db.terminal.create({
+    data: { locationId: location.id, name, stripeTerminalId: readerId },
+  });
+  revalidatePath(`/pos/${slug}` as never, "layout");
+  back(slug);
+}
+
+export async function removeReader(formData: FormData) {
+  const slug = str(formData.get("slug"));
+  const who = await requirePermission(slug, "manageBusiness");
+  const id = str(formData.get("id"));
+  const terminal = await db.terminal.findFirst({
+    where: { id, location: { businessId: who.business.id } },
+  });
+  if (!terminal) back(slug, "Reader not found");
+  await db.terminal.delete({ where: { id: terminal.id } });
   revalidatePath(`/pos/${slug}` as never, "layout");
   back(slug);
 }
