@@ -10,11 +10,14 @@ import {
   readSession,
 } from "@/lib/session";
 import { startOfBusinessDay } from "@/lib/business-day";
+import { safeNextPath } from "@/lib/auth";
+import { lockUntilAfterFailure, minutesLocked } from "@dearpos/core";
 
 export async function signIn(input: {
   slug: string;
   staffId: string;
   pin: string;
+  next?: string | null;
 }) {
   if (!/^\d{3,8}$/.test(input.pin)) {
     return { ok: false, error: "Enter a 4-digit PIN" } as const;
@@ -30,8 +33,41 @@ export async function signIn(input: {
   });
   if (!staff) return { ok: false, error: "Staff not found" } as const;
 
+  const now = new Date();
+  const waitMinutes = minutesLocked(staff.pinLockedUntil, now);
+  if (waitMinutes > 0) {
+    return {
+      ok: false,
+      error: `Too many wrong PINs. Try again in ${waitMinutes} min, or ask a manager to reset it.`,
+    } as const;
+  }
+
   if (!verifyPin(input.pin, staff.pinHash)) {
+    // Count atomically so parallel guesses can't share one attempt.
+    const updated = await db.staff.update({
+      where: { id: staff.id },
+      data: { failedPinAttempts: { increment: 1 } },
+      select: { failedPinAttempts: true },
+    });
+    const lockUntil = lockUntilAfterFailure(updated.failedPinAttempts, now);
+    if (lockUntil) {
+      await db.staff.update({
+        where: { id: staff.id },
+        data: { pinLockedUntil: lockUntil },
+      });
+      return {
+        ok: false,
+        error: `Too many wrong PINs. Try again in ${minutesLocked(lockUntil, now)} min, or ask a manager to reset it.`,
+      } as const;
+    }
     return { ok: false, error: "Wrong PIN" } as const;
+  }
+
+  if (staff.failedPinAttempts > 0 || staff.pinLockedUntil) {
+    await db.staff.update({
+      where: { id: staff.id },
+      data: { failedPinAttempts: 0, pinLockedUntil: null },
+    });
   }
 
   // Reuse an open shift from earlier today, or open a new one.
@@ -72,7 +108,9 @@ export async function signIn(input: {
     expires: new Date(expiresAt),
   });
 
-  redirect(`/pos/${input.slug}` as never);
+  redirect(
+    (safeNextPath(input.slug, input.next) ?? `/pos/${input.slug}`) as never,
+  );
 }
 
 // Switch staff: drop the cookie but leave the shift open so the next login

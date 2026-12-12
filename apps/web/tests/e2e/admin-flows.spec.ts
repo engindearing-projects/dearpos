@@ -1,5 +1,10 @@
 import { test, expect } from "@playwright/test";
-import { clearSession, loginAs, ringUpDripCoffee } from "./helpers";
+import {
+  clearSession,
+  loginAs,
+  loginAsManager,
+  ringUpDripCoffee,
+} from "./helpers";
 
 const SLUG = "roast-house";
 
@@ -13,6 +18,7 @@ test.describe("modifier group create", () => {
   test("create + edit + delete cycle", async ({ page }) => {
     const groupName = `Smoke Group ${RUN_TAG}`;
 
+    await loginAsManager(page, SLUG);
     await page.goto(`/admin/${SLUG}/modifier-groups/new`);
     await page.getByLabel("Name").fill(groupName);
     // First modifier row already exists; fill it in.
@@ -42,6 +48,7 @@ test.describe("item create", () => {
   test("creates and renders on the POS catalog", async ({ page }) => {
     const itemName = `Smoke Latte ${RUN_TAG}`;
 
+    await loginAsManager(page, SLUG);
     await page.goto(`/admin/${SLUG}/items/new`);
     await page.getByLabel("Name").fill(itemName);
     await page.getByLabel("Category").fill("Smoke Tests");
@@ -64,6 +71,7 @@ test.describe("staff create + login", () => {
     const staffName = `Smoke ${RUN_TAG}`;
     const pin = "5678";
 
+    await loginAsManager(page, SLUG);
     await page.goto(`/admin/${SLUG}/staff/new`);
     await page.getByLabel("Name").fill(staffName);
     await page.getByLabel("PIN").fill(pin);

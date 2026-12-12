@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { startOfBusinessDay } from "@/lib/business-day";
 import { KitchenAutoRefresh } from "./auto-refresh";
 import { MarkReadyButton, UnbumpButton } from "./ticket-actions";
+import { requirePagePermission } from "@/lib/auth";
 
 // Page is dynamic — turn off static caching so each request and each
 // router.refresh() hits the DB.
@@ -16,6 +17,7 @@ export default async function KitchenPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
+  await requirePagePermission(slug, "useKitchen", `/kitchen/${slug}`);
   const business = await db.business.findUnique({ where: { slug } });
   if (!business) notFound();
 

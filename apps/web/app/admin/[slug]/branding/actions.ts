@@ -1,5 +1,6 @@
 "use server";
 
+import { requirePermission } from "@/lib/auth";
 import { db } from "@dearpos/db";
 import { revalidatePath } from "next/cache";
 import { writeFile, mkdir, unlink } from "node:fs/promises";
@@ -18,7 +19,8 @@ const ALLOWED_LOGO_TYPES = new Set([
   "image/png",
   "image/jpeg",
   "image/webp",
-  "image/svg+xml",
+  // No SVG: it's served from this site's own origin, and an SVG can carry
+  // script that would run with a signed-in manager's session.
 ]);
 const MAX_LOGO_BYTES = 1_500_000; // 1.5 MB
 
@@ -27,6 +29,7 @@ export async function updateTheme(input: {
   presetId: string;
   colors: ThemeColors;
 }) {
+  await requirePermission(input.slug, "manageBusiness");
   const business = await db.business.findUnique({
     where: { slug: input.slug },
     select: { id: true },
@@ -61,6 +64,7 @@ export async function updateTheme(input: {
 }
 
 export async function resetTheme(input: { slug: string }) {
+  await requirePermission(input.slug, "manageBusiness");
   const business = await db.business.findUnique({
     where: { slug: input.slug },
     select: { id: true },
@@ -83,11 +87,12 @@ export async function uploadLogo(formData: FormData): Promise<{
   const file = formData.get("logo");
 
   if (typeof slug !== "string") return { ok: false, error: "Missing slug" };
+  await requirePermission(slug, "manageBusiness");
   if (!(file instanceof File) || file.size === 0) {
     return { ok: false, error: "Pick an image" };
   }
   if (!ALLOWED_LOGO_TYPES.has(file.type)) {
-    return { ok: false, error: "PNG, JPEG, WEBP or SVG only" };
+    return { ok: false, error: "PNG, JPEG or WEBP only" };
   }
   if (file.size > MAX_LOGO_BYTES) {
     return { ok: false, error: "Image must be under 1.5 MB" };
@@ -131,6 +136,7 @@ export async function uploadLogo(formData: FormData): Promise<{
 }
 
 export async function removeLogo(input: { slug: string }) {
+  await requirePermission(input.slug, "manageBusiness");
   const business = await db.business.findUnique({
     where: { slug: input.slug },
     select: { id: true, logoUrl: true },

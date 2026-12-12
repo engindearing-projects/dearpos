@@ -6,6 +6,7 @@ import {
   businessDayYMD,
   startOfBusinessDayFromYMD,
 } from "@/lib/business-day";
+import { requirePagePermission } from "@/lib/auth";
 
 const cents = (d: { toString(): string } | number | null | undefined) =>
   d == null ? 0 : Math.round(Number(d.toString()) * 100);
@@ -32,6 +33,7 @@ export default async function OrdersPage({
   searchParams: Promise<Search>;
 }) {
   const { slug } = await params;
+  await requirePagePermission(slug, "viewReports", `/admin/${slug}/orders`);
   const search = await searchParams;
 
   const business = await db.business.findUnique({ where: { slug } });

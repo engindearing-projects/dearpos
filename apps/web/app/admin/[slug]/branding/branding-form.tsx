@@ -151,12 +151,12 @@ export function BrandingForm({
               <input
                 ref={fileRef}
                 type="file"
-                accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                accept="image/png,image/jpeg,image/webp"
                 onChange={uploadFromInput}
                 className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-[color:var(--color-foreground)] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[color:var(--color-background)] hover:file:opacity-90"
               />
               <p className="mt-1 text-xs text-[color:var(--color-muted)]">
-                PNG, JPEG, WEBP or SVG · 1.5 MB max
+                PNG, JPEG or WEBP · 1.5 MB max
               </p>
               {logoUrl && (
                 <button

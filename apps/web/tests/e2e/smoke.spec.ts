@@ -1,5 +1,11 @@
 import { test, expect } from "@playwright/test";
-import { clearSession, DEV_PIN, loginAs, ringUpDripCoffee } from "./helpers";
+import {
+  clearSession,
+  DEV_PIN,
+  loginAs,
+  loginAsManager,
+  ringUpDripCoffee,
+} from "./helpers";
 
 const SLUG = "roast-house";
 
@@ -23,6 +29,10 @@ test.describe("public", () => {
 });
 
 test.describe("admin tabs render", () => {
+  test.beforeEach(async ({ page }) => {
+    await loginAsManager(page, SLUG);
+  });
+
   for (const path of [
     "",
     "/orders",
@@ -37,6 +47,29 @@ test.describe("admin tabs render", () => {
       expect(res?.status(), `${path} should be 200`).toBe(200);
     });
   }
+});
+
+test.describe("admin auth gate", () => {
+  test("anonymous admin redirects to the PIN screen and back", async ({
+    page,
+  }) => {
+    await clearSession(page, SLUG);
+    await page.goto(`/admin/${SLUG}/items`);
+    await page.waitForURL(new RegExp(`/pos/${SLUG}/login\\?next=`));
+    await page.getByRole("button", { name: "Devon" }).click();
+    for (const ch of DEV_PIN) {
+      await page.getByRole("button", { name: ch }).click();
+    }
+    await page.waitForURL(`**/admin/${SLUG}/items`);
+  });
+
+  test("a cashier is turned away from admin", async ({ page }) => {
+    await clearSession(page, SLUG);
+    await loginAs(page, SLUG, "Maya");
+    await page.goto(`/admin/${SLUG}/staff`);
+    await page.waitForURL(new RegExp(`/pos/${SLUG}/login\\?denied=1`));
+    await expect(page.getByText(/needs an owner or manager/)).toBeVisible();
+  });
 });
 
 test.describe("POS auth gate", () => {
@@ -101,6 +134,7 @@ test.describe("discount on cart", () => {
 
 test.describe("Z-report renders today", () => {
   test("Z-report header shows the business day", async ({ page }) => {
+    await loginAsManager(page, SLUG);
     await page.goto(`/admin/${SLUG}/z-report`);
     await expect(
       page.getByRole("heading", { name: /Z-report/ }),

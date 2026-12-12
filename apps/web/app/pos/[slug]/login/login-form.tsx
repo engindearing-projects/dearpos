@@ -11,10 +11,12 @@ export function LoginForm({
   slug,
   businessName,
   staff,
+  next = null,
 }: {
   slug: string;
   businessName: string;
   staff: Staff[];
+  next?: string | null;
 }) {
   const [selected, setSelected] = useState<Staff | null>(null);
   const [pin, setPin] = useState("");
@@ -44,6 +46,7 @@ export function LoginForm({
           slug,
           staffId: selected.id,
           pin: pinValue,
+          next,
         });
         if (result && !result.ok) {
           setError(result.error);

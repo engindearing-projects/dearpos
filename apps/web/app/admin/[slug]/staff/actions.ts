@@ -1,5 +1,6 @@
 "use server";
 
+import { requirePermission } from "@/lib/auth";
 import { db, hashPin } from "@dearpos/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -10,6 +11,30 @@ type Role = (typeof ROLES)[number];
 function validatePin(pin: string) {
   if (!/^\d{3,8}$/.test(pin)) {
     throw new Error("PIN must be 3 to 8 digits");
+  }
+}
+
+// Managers run the floor, but only an owner may create, edit or re-PIN an
+// owner, or make someone an owner; otherwise a manager could take over the
+// owner's account.
+async function assertMayTouchOwner(
+  actorRole: string,
+  businessId: string,
+  staffId: string | null,
+  newRole: string | null,
+) {
+  if (actorRole === "owner") return;
+  if (newRole === "owner") {
+    throw new Error("Only an owner can give someone the owner role");
+  }
+  if (staffId) {
+    const target = await db.staff.findFirst({
+      where: { id: staffId, businessId },
+      select: { role: true },
+    });
+    if (target?.role === "owner") {
+      throw new Error("Only an owner can change an owner's details or PIN");
+    }
   }
 }
 
@@ -25,6 +50,7 @@ export async function createStaff(input: {
   role: string;
   pin: string;
 }) {
+  const who = await requirePermission(input.slug, "manageBusiness");
   if (!input.name.trim()) throw new Error("Name is required");
   validateRole(input.role);
   validatePin(input.pin);
@@ -40,6 +66,12 @@ export async function createStaff(input: {
   const existing = await db.staff.findFirst({
     where: { businessId: business.id, name: input.name.trim() },
   });
+  await assertMayTouchOwner(
+    who.staff.role,
+    business.id,
+    existing?.id ?? null,
+    input.role,
+  );
 
   if (existing) {
     await db.staff.update({
@@ -71,6 +103,7 @@ export async function updateStaff(input: {
   name: string;
   role: string;
 }) {
+  const who = await requirePermission(input.slug, "manageBusiness");
   if (!input.name.trim()) throw new Error("Name is required");
   validateRole(input.role);
 
@@ -79,6 +112,8 @@ export async function updateStaff(input: {
     select: { id: true },
   });
   if (!business) throw new Error("Business not found");
+
+  await assertMayTouchOwner(who.staff.role, business.id, input.staffId, input.role);
 
   await db.staff.updateMany({
     where: { id: input.staffId, businessId: business.id },
@@ -93,6 +128,7 @@ export async function resetStaffPin(input: {
   staffId: string;
   pin: string;
 }) {
+  const who = await requirePermission(input.slug, "manageBusiness");
   validatePin(input.pin);
   const business = await db.business.findUnique({
     where: { slug: input.slug },
@@ -100,9 +136,12 @@ export async function resetStaffPin(input: {
   });
   if (!business) throw new Error("Business not found");
 
+  await assertMayTouchOwner(who.staff.role, business.id, input.staffId, null);
+
+  // A new PIN also clears any wrong-PIN lock.
   await db.staff.updateMany({
     where: { id: input.staffId, businessId: business.id },
-    data: { pinHash: hashPin(input.pin) },
+    data: { pinHash: hashPin(input.pin), failedPinAttempts: 0, pinLockedUntil: null },
   });
   revalidatePath(`/admin/${input.slug}/staff` as never);
 }
@@ -112,11 +151,13 @@ export async function setStaffActive(input: {
   staffId: string;
   active: boolean;
 }) {
+  const who = await requirePermission(input.slug, "manageBusiness");
   const business = await db.business.findUnique({
     where: { slug: input.slug },
     select: { id: true },
   });
   if (!business) throw new Error("Business not found");
+  await assertMayTouchOwner(who.staff.role, business.id, input.staffId, null);
 
   if (!input.active) {
     // Don't lock the business out — refuse to deactivate the last owner.

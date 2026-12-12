@@ -1,5 +1,6 @@
 "use server";
 
+import { requirePermission } from "@/lib/auth";
 import { db, Prisma } from "@dearpos/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -50,6 +51,7 @@ export async function createModifierGroup(input: {
   slug: string;
   group: GroupInput;
 }) {
+  await requirePermission(input.slug, "manageBusiness");
   validateGroup(input.group);
   const business = await db.business.findUnique({
     where: { slug: input.slug },
@@ -85,6 +87,7 @@ export async function updateModifierGroup(input: {
   groupId: string;
   group: GroupInput;
 }) {
+  await requirePermission(input.slug, "manageBusiness");
   validateGroup(input.group);
   const business = await db.business.findUnique({
     where: { slug: input.slug },
@@ -150,6 +153,7 @@ export async function deleteModifierGroup(input: {
   slug: string;
   groupId: string;
 }) {
+  await requirePermission(input.slug, "manageBusiness");
   const business = await db.business.findUnique({
     where: { slug: input.slug },
     select: { id: true },

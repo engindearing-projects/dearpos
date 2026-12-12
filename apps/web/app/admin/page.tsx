@@ -7,7 +7,27 @@ import { getProfile } from "@dearpos/core/profiles";
 // reachable, and the whole deploy fails.
 export const dynamic = "force-dynamic";
 
+// Listing every business on the server is handy on a dev machine, but on a
+// real deployment it tells anyone which shops run here. Each shop's admin
+// lives at /admin/<slug> and asks for an owner or manager PIN.
+const LIST_BUSINESSES =
+  process.env.NODE_ENV !== "production" ||
+  process.env.DEARPOS_LIST_BUSINESSES === "1";
+
 export default async function AdminIndex() {
+  if (!LIST_BUSINESSES) {
+    return (
+      <main className="mx-auto max-w-3xl px-6 py-16">
+        <h1 className="font-[family-name:var(--font-display)] text-4xl font-semibold tracking-tight">
+          Admin
+        </h1>
+        <p className="mt-2 text-[color:var(--color-muted)]">
+          Open your shop&rsquo;s admin at <code className="font-mono text-sm">/admin/your-shop</code> and
+          sign in with an owner or manager PIN.
+        </p>
+      </main>
+    );
+  }
   const businesses = await db.business.findMany({
     orderBy: { name: "asc" },
     include: {

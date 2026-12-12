@@ -2,6 +2,7 @@ import Link from "next/link";
 import { db } from "@dearpos/db";
 import { notFound } from "next/navigation";
 import { fmtMoney, fmtMoneyDelta } from "@/lib/format";
+import { requirePagePermission } from "@/lib/auth";
 
 export default async function ItemsPage({
   params,
@@ -11,6 +12,7 @@ export default async function ItemsPage({
   searchParams: Promise<{ inactive?: string }>;
 }) {
   const { slug } = await params;
+  await requirePagePermission(slug, "manageBusiness", `/admin/${slug}/items`);
   const { inactive } = await searchParams;
   const showInactive = inactive === "1";
 

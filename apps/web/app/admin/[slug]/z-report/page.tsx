@@ -7,6 +7,7 @@ import {
   startOfBusinessDayFromYMD,
 } from "@/lib/business-day";
 import { summarizeShiftCash } from "@/lib/cash-drawer";
+import { requirePagePermission } from "@/lib/auth";
 
 const cents = (d: { toString(): string } | number | null | undefined) =>
   d == null ? 0 : Math.round(Number(d.toString()) * 100);
@@ -21,6 +22,7 @@ export default async function ZReportPage({
   searchParams: Promise<Search>;
 }) {
   const { slug } = await params;
+  await requirePagePermission(slug, "viewReports", `/admin/${slug}/z-report`);
   const { date } = await searchParams;
 
   const business = await db.business.findUnique({ where: { slug } });

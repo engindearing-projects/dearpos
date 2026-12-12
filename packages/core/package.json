@@ -9,7 +9,8 @@
     "./profiles": "./src/profiles/index.ts",
     "./profiles/restaurant": "./src/profiles/restaurant.ts",
     "./profiles/cafe-retail": "./src/profiles/cafe-retail.ts",
-    "./calc": "./src/calc.ts"
+    "./calc": "./src/calc.ts",
+    "./permissions": "./src/permissions.ts"
   },
   "scripts": {
     "test": "bun test"

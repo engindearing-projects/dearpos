@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { GroupForm } from "../group-form";
+import { requirePagePermission } from "@/lib/auth";
 
 export default async function NewModifierGroupPage({
   params,
@@ -7,6 +8,7 @@ export default async function NewModifierGroupPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
+  await requirePagePermission(slug, "manageBusiness", `/admin/${slug}/modifier-groups/new`);
   return (
     <section>
       <Link

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { readSession } from "@/lib/session";
 import { getStripe } from "@/lib/stripe";
+import { requirePermission } from "@/lib/auth";
 
 const dec = (cents: number) => new Prisma.Decimal(cents).div(100);
 
@@ -60,19 +61,49 @@ export async function voidOrder(input: { slug: string; orderId: string }) {
   revalidatePath(`/pos/${input.slug}/receipt/${order.id}` as never);
 }
 
-export async function refundOrder(input: {
+type RefundInput = {
   slug: string;
   orderId: string;
   amountCents: number;
   reason?: string;
-}) {
-  if (!Number.isFinite(input.amountCents) || input.amountCents <= 0) {
-    throw new Error("Refund amount must be positive");
+};
+
+// A refusal the person at the register should read, as opposed to a crash.
+class RefundRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RefundRefused";
   }
+}
+
+export type RefundResult = { ok: true } | { ok: false; error: string };
+
+// Refusals come back as a result: in production Next.js hides thrown
+// messages, so a cashier at a restaurant would see "something went wrong"
+// instead of "Ask a manager".
+export async function refundOrder(input: RefundInput): Promise<RefundResult> {
+  try {
+    await performRefund(input);
+    return { ok: true };
+  } catch (err) {
+    const name = (err as Error)?.name;
+    if (name === "RefundRefused" || name === "NotAllowedError") {
+      return { ok: false, error: (err as Error).message };
+    }
+    throw err;
+  }
+}
+
+async function performRefund(input: RefundInput) {
+  if (!Number.isFinite(input.amountCents) || input.amountCents <= 0) {
+    throw new RefundRefused("Enter a refund amount above zero");
+  }
+  // Restaurants need a manager for refunds by default; see the profile.
+  await requirePermission(input.slug, "refund");
 
   const { order } = await loadOrder(input.slug, input.orderId);
   if (order.status !== "paid" && order.status !== "refunded") {
-    throw new Error("Only paid orders can be refunded");
+    throw new RefundRefused("Only paid orders can be refunded");
   }
 
   const totalCents = cents(order.total);
@@ -82,8 +113,8 @@ export async function refundOrder(input: {
   );
   const remaining = totalCents - alreadyRefunded;
   if (input.amountCents > remaining) {
-    throw new Error(
-      `Refund exceeds remaining (${remaining} cents available)`,
+    throw new RefundRefused(
+      `That's more than is left to refund (${(remaining / 100).toFixed(2)} available)`,
     );
   }
 
@@ -107,8 +138,8 @@ export async function refundOrder(input: {
 
     if (p.method === "card") {
       if (!stripe) {
-        throw new Error(
-          "Stripe is not configured — set STRIPE_SECRET_KEY to refund card payments",
+        throw new RefundRefused(
+          "Card refunds need Stripe set up. Add STRIPE_SECRET_KEY first.",
         );
       }
       if (!p.stripePaymentIntentId) {

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { EditStaffForm } from "./edit-staff-form";
 import { ResetPinForm } from "./reset-pin-form";
 import { StaffActiveToggle } from "./active-toggle";
+import { requirePagePermission } from "@/lib/auth";
 
 export default async function EditStaffPage({
   params,
@@ -11,6 +12,7 @@ export default async function EditStaffPage({
   params: Promise<{ slug: string; staffId: string }>;
 }) {
   const { slug, staffId } = await params;
+  await requirePagePermission(slug, "manageBusiness", `/admin/${slug}/staff/${staffId}`);
 
   const business = await db.business.findUnique({
     where: { slug },
