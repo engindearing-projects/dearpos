@@ -5,12 +5,13 @@ import type {
   CreateSaleInput,
   CreateSaleResult,
   ProcessorId,
+  ProcessorRef,
   ReaderInfo,
   ReaderSaleInput,
   RefundInput,
   RefundResult,
 } from "./types";
-import type { ReaderOutcome } from "@dearpos/core";
+import type { CardIntentFacts, ReaderOutcome } from "@dearpos/core";
 
 // Optional: processors that can drive a countertop reader from the server.
 export interface CardReaderOps {
@@ -60,6 +61,10 @@ export interface PaymentProcessor {
   // Cancel a sale before capture. Used when the cashier voids an open card
   // order. Best-effort — local order state is still the source of truth.
   cancel(input: CancelInput): Promise<void>;
+
+  // Where a sale stands on the processor right now. Used by the webhook and
+  // the reconcile sweep to decide whether an order should close.
+  lookup(input: { ref: ProcessorRef }): Promise<CardIntentFacts>;
 
   // Refund a captured sale, partially or fully. amountCents is the slice to
   // refund on this call (not the running total).

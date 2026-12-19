@@ -7,6 +7,7 @@ import { allowSimulatedTap } from "@/lib/stripe";
 import { getProcessor, type CardReaderOps } from "@/lib/payments";
 import type { ReaderOutcome } from "@dearpos/core";
 import { readSession } from "@/lib/session";
+import { settleCardIntent } from "@/lib/payments/settle-card";
 
 // Captures the PaymentIntent server-side, marks the Payment succeeded, and
 // closes the Order. Used both by real Terminal flows (after the SDK returns
@@ -56,7 +57,10 @@ export async function simulateCardSuccess(input: {
 }
 
 // Captures (when needed) the card payment, marks it succeeded and closes the
-// order. Safe to call twice: a paid order is left alone.
+// order. Safe to call twice: a paid order is left alone. The settling itself
+// is shared with the Stripe webhook and the reconcile sweep
+// (lib/payments/settle-card.ts), so whichever sees the approval first closes
+// the order and the others find it already paid.
 async function settleCard(input: {
   slug: string;
   orderId: string;
@@ -85,28 +89,17 @@ async function settleCard(input: {
   if (!payment) throw new Error("Payment not found for this intent");
   if (payment.order.status === "paid") return;
 
-  const captured = await processor.capture({
-    ref: { processor: processor.id, intentId: input.paymentIntentId },
+  const decision = await settleCardIntent(input.paymentIntentId, { source: "register" });
+  if (decision.action === "flag") {
+    throw new Error("This card payment doesn't match the order. Ask a manager to check it in Stripe.");
+  }
+  const after = await db.order.findUnique({
+    where: { id: input.orderId },
+    select: { status: true },
   });
-
-  await db.$transaction([
-    db.payment.update({
-      where: { id: payment.id },
-      data: {
-        status: "succeeded",
-        stripeChargeId: captured.ref.chargeId ?? null,
-      },
-    }),
-    db.order.update({
-      where: { id: input.orderId },
-      data: { status: "paid", closedAt: new Date() },
-    }),
-  ]);
-
-  // v0.2 plug: emit OrderClosed here so InventoryComponent deductions run
-  // on the closed order regardless of which processor handled the card.
-
-  revalidatePath(`/admin/${input.slug}` as never);
+  if (after?.status !== "paid") {
+    throw new Error("The card hasn't gone through yet.");
+  }
 }
 
 // Capture an actual PaymentIntent the Terminal SDK has confirmed.
@@ -330,6 +323,32 @@ export async function cancelCardOrder(input: {
     await processor.cancel({
       ref: { processor: processor.id, intentId: p.stripePaymentIntentId },
     });
+  }
+
+  // Cancel above is best-effort and says nothing when the card had already
+  // gone through. Ask once more before voiding, so a customer who tapped in
+  // the last second isn't charged for a cancelled sale.
+  if (processor.isConfigured()) {
+    for (const p of order.payments) {
+      if (p.method !== "card" || !p.stripePaymentIntentId) continue;
+      let status: string | null = null;
+      try {
+        status = (await processor.lookup({
+          ref: { processor: processor.id, intentId: p.stripePaymentIntentId },
+        })).status;
+      } catch {
+        // Can't reach the processor: void locally; the reconcile sweep
+        // re-checks cancelled card sales and keeps any that were charged.
+      }
+      if (status === "succeeded") {
+        await settleCard({
+          slug: input.slug,
+          orderId: order.id,
+          paymentIntentId: p.stripePaymentIntentId,
+        });
+        redirect(`/pos/${input.slug}/receipt/${order.id}` as never);
+      }
+    }
   }
 
   await db.$transaction([
