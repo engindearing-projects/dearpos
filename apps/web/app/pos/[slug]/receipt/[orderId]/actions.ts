@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { readSession } from "@/lib/session";
 import { getProcessor } from "@/lib/payments";
+import { settleCardIntent } from "@/lib/payments/settle-card";
 import { requirePermission } from "@/lib/auth";
 
 const dec = (cents: number) => new Prisma.Decimal(cents).div(100);
@@ -41,6 +42,22 @@ export async function voidOrder(input: { slug: string; orderId: string }) {
     await processor.cancel({
       ref: { processor: processor.id, intentId: p.stripePaymentIntentId },
     });
+  }
+
+  // Cancel is best-effort and quiet when the card already went through.
+  // Check once more so a charged customer's sale isn't voided.
+  if (processor.isConfigured()) {
+    for (const p of order.payments) {
+      if (p.method !== "card" || !p.stripePaymentIntentId) continue;
+      const ref = { processor: processor.id, intentId: p.stripePaymentIntentId };
+      const status = await processor.lookup({ ref }).then((f) => f.status, () => null);
+      if (status === "succeeded") {
+        await settleCardIntent(p.stripePaymentIntentId, { source: "register" });
+        // Show the receipt, now paid, instead of voiding. A manager can
+        // refund it there if the customer shouldn't pay.
+        redirect(`/pos/${input.slug}/receipt/${order.id}` as never);
+      }
+    }
   }
 
   await db.$transaction([

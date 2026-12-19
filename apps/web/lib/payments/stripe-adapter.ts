@@ -1,5 +1,5 @@
 import { getStripe, stripeIsLive } from "@/lib/stripe";
-import { readerOutcome, type ReaderOutcome } from "@dearpos/core";
+import { readerOutcome, type CardIntentFacts, type ReaderOutcome } from "@dearpos/core";
 import {
   ProcessorNotConfiguredError,
   ProcessorRefMismatchError,
@@ -200,6 +200,21 @@ export const stripeAdapter: PaymentProcessor = {
         intentId: input.ref.intentId,
         ...(chargeId ? { chargeId } : {}),
       },
+    };
+  },
+
+  async lookup(input: { ref: ProcessorRef }): Promise<CardIntentFacts> {
+    assertStripeRef(input.ref);
+    const stripe = requireStripe();
+    const intent = await stripe.paymentIntents.retrieve(input.ref.intentId);
+    return {
+      intentId: intent.id,
+      status: intent.status,
+      amountCents:
+        intent.status === "requires_capture" ? intent.amount_capturable : intent.amount_received,
+      currency: intent.currency,
+      livemode: intent.livemode,
+      orderId: intent.metadata?.dearpos_order_id ?? null,
     };
   },
 

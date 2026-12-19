@@ -14,7 +14,8 @@ export function getStripe(): Stripe | null {
 
 export function stripeIsLive(): boolean {
   const key = process.env.STRIPE_SECRET_KEY;
-  return Boolean(key && key.startsWith("sk_live_"));
+  // Restricted keys (rk_live_) move real money too.
+  return Boolean(key && (key.startsWith("sk_live_") || key.startsWith("rk_live_")));
 }
 
 // Whether the checkout page should expose the dev-only "simulate tap" button.
